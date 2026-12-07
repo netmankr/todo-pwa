@@ -6,7 +6,7 @@
 <title>할 일</title>
 <link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#ff7a29">
+<meta name="theme-color" content="#3563e9">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 </head>
@@ -17,6 +17,7 @@
     <input id="input" type="text" placeholder="무엇을 해야 하나요?" maxlength="200" required>
     <button type="submit">추가</button>
   </form>
+  <div class="labels" id="labels" aria-label="라벨 선택"></div>
   <nav class="filters" id="filters">
     <button data-filter="all" class="active">전체</button>
     <button data-filter="active">진행 중</button>
