@@ -1,5 +1,5 @@
-const CACHE = "todo-v9";
-const FILES = ["./", "index.html", "style.css?v=9", "app.js?v=9", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "todo-v10";
+const FILES = ["./", "index.html", "style.css?v=10", "app.js?v=10", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 // 설치 시 브라우저 HTTP 캐시를 거치지 않고 항상 최신 파일을 받는다.
 self.addEventListener("install", (e) => e.waitUntil(

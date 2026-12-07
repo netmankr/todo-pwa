@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>할 일</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#3563e9">
 <link rel="icon" href="icons/icon-192.png">
@@ -63,6 +63,7 @@
   <div class="backup">
     <button type="button" id="btnExport">⬇ 백업 내보내기</button>
     <button type="button" id="btnImport">⬆ 백업 가져오기</button>
+    <button type="button" id="btnTrash">🗑 휴지통</button>
     <input type="file" id="fileImport" accept="application/json,.json" hidden>
   </div>
   <div class="about" id="about"></div>
@@ -136,9 +137,34 @@
   </div>
 </div>
 
-<div id="toast" class="toast" role="status" hidden></div>
+<div id="trashDlg" class="editor" role="dialog" aria-modal="true" aria-label="휴지통" hidden>
+  <div class="ed-sheet">
+    <div class="ed-head">
+      <button type="button" id="trClose" class="ghost">닫기</button>
+      <strong>휴지통</strong>
+      <button type="button" id="trEmpty" class="ghost red">비우기</button>
+    </div>
+    <div class="ed-body">
+      <p class="trnote">삭제한 할 일은 30일 동안 보관한 뒤 자동으로 사라집니다</p>
+      <button type="button" id="trRestoreAll" class="addcheck" hidden>모두 복원</button>
+      <ul id="trList" class="trlist"></ul>
+      <p id="trNone" class="empty" hidden>휴지통이 비어 있어요</p>
+    </div>
+  </div>
+</div>
+
+<div id="confirmDlg" class="overlay" role="dialog" aria-modal="true" hidden>
+  <div class="dlg">
+    <h3 id="cfTitle"></h3>
+    <p id="cfBody"></p>
+    <button type="button" id="cfOk" class="danger wide"></button>
+    <button type="button" id="cfCancel" class="ghost wide">취소</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden><span id="toastMsg"></span><button type="button" id="toastAction" hidden></button></div>
 
 <div id="picker" class="picker" role="dialog" aria-label="라벨 선택" hidden></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

@@ -1,9 +1,11 @@
-const APP_VERSION = "v9";
+const APP_VERSION = "v10";
 const APP_DATE = "2026-12-07";
 
 const KEY = "todos-v1";
 const LABEL_KEY = "labels-v1";
 const UI_KEY = "ui-v1";
+const TRASH_KEY = "trash-v1";
+const TRASH_DAYS = 30;
 const DEFAULT_LABELS = [
   { id: "pill", icon: "💊", name: "알약" },
   { id: "dev", icon: "💻", name: "개발" },
@@ -70,7 +72,56 @@ let cal = { y: nowD.getFullYear(), m: nowD.getMonth() };
 let calSel = todayStr();
 const expanded = new Set(); // 체크리스트를 펼친 할 일 id
 
+let trash = load(TRASH_KEY, []).map((t) => ({ ...normalize(t), deletedAt: Number.isFinite(+t.deletedAt) ? +t.deletedAt : Date.now() }));
+
 const save = () => localStorage.setItem(KEY, JSON.stringify(todos));
+const saveTrash = () => localStorage.setItem(TRASH_KEY, JSON.stringify(trash));
+
+// 보관 기간이 지난 항목은 자동으로 비운다
+(function purgeOldTrash() {
+  const cutoff = Date.now() - TRASH_DAYS * 864e5;
+  const kept = trash.filter((t) => t.deletedAt > cutoff);
+  if (kept.length !== trash.length) { trash = kept; saveTrash(); }
+})();
+
+// 삭제는 모두 휴지통으로 보낸다 (되돌리기 가능)
+function moveToTrash(ids) {
+  const set = new Set(ids.map(String));
+  const moved = todos.filter((t) => set.has(String(t.id)));
+  if (!moved.length) return [];
+  todos = todos.filter((t) => !set.has(String(t.id)));
+  const now = Date.now();
+  for (const t of moved) trash.unshift({ ...t, deletedAt: now });
+  save(); saveTrash();
+  return moved;
+}
+
+function restoreFromTrash(ids) {
+  const set = new Set(ids.map(String));
+  const back = trash.filter((t) => set.has(String(t.id)));
+  if (!back.length) return 0;
+  trash = trash.filter((t) => !set.has(String(t.id)));
+  const have = new Set(todos.map((t) => String(t.id)));
+  for (const t of back) {
+    const { deletedAt, ...rest } = t;
+    if (!have.has(String(t.id))) todos.push(rest);
+  }
+  save(); saveTrash();
+  return back.length;
+}
+
+function deleteWithUndo(ids, label) {
+  const moved = moveToTrash(ids);
+  if (!moved.length) return;
+  render();
+  const movedIds = moved.map((t) => t.id);
+  const name = moved[0].text.length > 18 ? moved[0].text.slice(0, 18) + "…" : moved[0].text;
+  toast(label || `“${name}” 삭제함`, "되돌리기", () => {
+    restoreFromTrash(movedIds);
+    render();
+    toast("되돌렸어요");
+  });
+}
 const saveLabels = () => localStorage.setItem(LABEL_KEY, JSON.stringify(labels));
 const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui));
 const labelOf = (id) => labels.find((l) => l.id === id);
@@ -174,7 +225,7 @@ function itemEl(t) {
   const del = el("button", "del", "✕");
   del.type = "button";
   del.setAttribute("aria-label", "삭제");
-  del.onclick = () => { todos = todos.filter((x) => x.id !== t.id); save(); render(); };
+  del.onclick = () => deleteWithUndo([t.id]);
 
   row.append(cb, badge, main, del);
   li.append(row);
@@ -277,7 +328,7 @@ function render() {
   $("about").innerHTML = "";
   for (const line of [
     `할 일 ${APP_VERSION} · ${APP_DATE} 업데이트`,
-    `전체 ${todos.length} · 진행 ${left} · 완료 ${todos.length - left} · 라벨 ${labels.length} · 태그 ${tagCounts().length}`,
+    `전체 ${todos.length} · 진행 ${left} · 완료 ${todos.length - left} · 라벨 ${labels.length} · 태그 ${tagCounts().length} · 휴지통 ${trash.length}`,
     "데이터는 이 기기의 브라우저에만 저장됩니다",
   ]) $("about").append(el("div", "", line));
 }
@@ -366,8 +417,9 @@ $("edText").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.prev
 $("edSave").onclick = saveEditor;
 $("edCancel").onclick = closeEditor;
 $("edDelete").onclick = () => {
-  todos = todos.filter((x) => x.id !== editingId);
-  save(); closeEditor(); render();
+  const id = editingId;
+  closeEditor();
+  deleteWithUndo([id]);
 };
 $("fab").onclick = () => openEditor(null, { due: ui.view === "cal" ? calSel : null });
 
@@ -580,13 +632,19 @@ $("filters").onclick = (e) => {
 };
 $("sort").onchange = () => { ui.sort = $("sort").value; saveUi(); render(); };
 $("search").addEventListener("input", () => { query = $("search").value; render(); });
-$("clear").onclick = () => { todos = todos.filter((t) => !t.done); save(); render(); };
+$("clear").onclick = () => {
+  const ids = todos.filter((t) => t.done).map((t) => t.id);
+  if (!ids.length) { toast("완료된 할 일이 없어요"); return; }
+  deleteWithUndo(ids, `완료한 ${ids.length}개를 삭제함`);
+};
 $("calPrev").onclick = () => { cal.m--; if (cal.m < 0) { cal.m = 11; cal.y--; } render(); };
 $("calNext").onclick = () => { cal.m++; if (cal.m > 11) { cal.m = 0; cal.y++; } render(); };
 $("calToday").onclick = () => { const d = new Date(); cal = { y: d.getFullYear(), m: d.getMonth() }; calSel = todayStr(); render(); };
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("importDlg").hidden) closeImport();
+  if (!$("confirmDlg").hidden) closeConfirm();
+  else if (!$("trashDlg").hidden) closeTrash();
+  else if (!$("importDlg").hidden) closeImport();
   else if (!$("editor").hidden) closeEditor();
   else closePicker();
 });
@@ -594,12 +652,18 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- 백업: 내보내기 / 가져오기 ---------- */
 let toastTimer;
-function toast(msg) {
+function toast(msg, actionLabel, onAction) {
   const t = $("toast");
-  t.textContent = msg;
+  $("toastMsg").textContent = msg;
+  const btn = $("toastAction");
+  btn.hidden = !actionLabel;
+  if (actionLabel) {
+    btn.textContent = actionLabel;
+    btn.onclick = () => { t.hidden = true; clearTimeout(toastTimer); onAction(); };
+  }
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+  toastTimer = setTimeout(() => { t.hidden = true; }, actionLabel ? 6000 : 2800);
 }
 
 function exportData() {
@@ -679,6 +743,82 @@ $("fileImport").onchange = async () => {
 $("impMerge").onclick = () => applyImport("merge");
 $("impReplace").onclick = () => applyImport("replace");
 $("impCancel").onclick = closeImport;
+
+
+/* ---------- 공용 확인 대화상자 ---------- */
+function askConfirm(title, body, okLabel, onOk) {
+  $("cfTitle").textContent = title;
+  $("cfBody").textContent = body;
+  $("cfOk").textContent = okLabel;
+  $("cfOk").onclick = () => { closeConfirm(); onOk(); };
+  $("confirmDlg").hidden = false;
+}
+function closeConfirm() { $("confirmDlg").hidden = true; }
+$("cfCancel").onclick = closeConfirm;
+
+/* ---------- 휴지통 ---------- */
+function agoText(ms) {
+  const d = Math.floor((Date.now() - ms) / 864e5);
+  if (d <= 0) return "오늘 삭제";
+  if (d === 1) return "어제 삭제";
+  return `${d}일 전 삭제`;
+}
+
+function renderTrash() {
+  const ul = $("trList");
+  ul.innerHTML = "";
+  for (const t of trash) {
+    const li = el("li", "trrow");
+    const lab = labelOf(t.label);
+    const main = el("div", "trmain");
+    main.append(el("div", "text", (lab ? lab.icon + " " : "") + t.text));
+    const left = Math.max(0, TRASH_DAYS - Math.floor((Date.now() - t.deletedAt) / 864e5));
+    main.append(el("div", "trwhen", `${agoText(t.deletedAt)} · ${left}일 후 사라짐`));
+
+    const rest = el("button", "trbtn", "복원");
+    rest.type = "button";
+    rest.onclick = () => {
+      restoreFromTrash([t.id]);
+      renderTrash(); render();
+      toast("복원했어요");
+    };
+    const perm = el("button", "trbtn red", "완전 삭제");
+    perm.type = "button";
+    perm.onclick = () => askConfirm("완전 삭제", `“${t.text}”을(를) 완전히 지웁니다. 되돌릴 수 없습니다.`, "완전 삭제", () => {
+      trash = trash.filter((x) => String(x.id) !== String(t.id));
+      saveTrash(); renderTrash(); render();
+      toast("완전히 지웠어요");
+    });
+
+    li.append(main, rest, perm);
+    ul.append(li);
+  }
+  $("trNone").hidden = trash.length > 0;
+  $("trRestoreAll").hidden = trash.length === 0;
+  $("trEmpty").hidden = trash.length === 0;
+}
+
+function openTrash() {
+  renderTrash();
+  $("trashDlg").hidden = false;
+  document.body.classList.add("noscroll");
+}
+function closeTrash() {
+  $("trashDlg").hidden = true;
+  document.body.classList.remove("noscroll");
+}
+$("btnTrash").onclick = openTrash;
+$("trClose").onclick = closeTrash;
+$("trRestoreAll").onclick = () => {
+  const n = restoreFromTrash(trash.map((t) => t.id));
+  renderTrash(); render();
+  toast(`${n}개를 복원했어요`);
+};
+$("trEmpty").onclick = () => askConfirm("휴지통 비우기", `${trash.length}개를 완전히 지웁니다. 되돌릴 수 없습니다.`, "모두 완전 삭제", () => {
+  trash = [];
+  saveTrash(); renderTrash(); render();
+  toast("휴지통을 비웠어요");
+});
 
 render();
 
