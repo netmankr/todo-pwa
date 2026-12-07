@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>할 일</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=7">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#3563e9">
 <link rel="icon" href="icons/icon-192.png">
@@ -12,32 +12,115 @@
 </head>
 <body>
 <main class="app">
-  <h1>할 일</h1>
-  <form id="form" autocomplete="off">
-    <input id="input" type="text" placeholder="무엇을 해야 하나요?" maxlength="200" required>
-    <button type="submit">추가</button>
-  </form>
-  <div class="labels" id="labels" aria-label="라벨 선택"></div>
-  <form id="newLabel" class="newlabel" autocomplete="off" hidden>
-    <input id="nlIcon" type="text" class="nl-icon" placeholder="🙂" aria-label="아이콘">
-    <input id="nlName" type="text" class="nl-name" placeholder="라벨 이름" maxlength="10" aria-label="라벨 이름">
-    <button type="submit" class="nl-save">저장</button>
-    <button type="button" id="nlCancel" class="nl-cancel">취소</button>
-    <div class="nl-suggest" id="nlSuggest"></div>
-  </form>
-  <nav class="filters" id="filters">
-    <button data-filter="all" class="active">전체</button>
-    <button data-filter="active">진행 중</button>
-    <button data-filter="done">완료</button>
-  </nav>
-  <ul id="list"></ul>
-  <p id="empty" class="empty" hidden>할 일이 없어요 🎉</p>
+  <header class="top">
+    <h1>할 일</h1>
+    <div class="seg" id="viewSeg" role="tablist">
+      <button type="button" data-view="list">목록</button>
+      <button type="button" data-view="cal">캘린더</button>
+    </div>
+  </header>
+
+  <div class="search">
+    <input id="search" type="search" placeholder="검색 (제목 · #태그 · 체크리스트)" autocomplete="off">
+  </div>
+  <div class="tagbar" id="tagbar" hidden></div>
+
+  <div class="toolbar">
+    <nav class="filters" id="filters">
+      <button type="button" data-filter="all" class="active">전체</button>
+      <button type="button" data-filter="active">진행 중</button>
+      <button type="button" data-filter="done">완료</button>
+    </nav>
+    <select id="sort" aria-label="정렬">
+      <option value="new">최신순</option>
+      <option value="prio">중요도순</option>
+      <option value="due">마감일순</option>
+    </select>
+  </div>
+
+  <section id="listView">
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </section>
+
+  <section id="calView" hidden>
+    <div class="calhead">
+      <button type="button" id="calPrev" aria-label="이전 달">‹</button>
+      <strong id="calTitle"></strong>
+      <button type="button" id="calNext" aria-label="다음 달">›</button>
+      <button type="button" id="calToday" class="calnow">오늘</button>
+    </div>
+    <div class="calgrid" id="calGrid"></div>
+    <h3 class="caldaytitle" id="calDayTitle"></h3>
+    <ul id="calList"></ul>
+    <p id="calEmpty" class="empty" hidden>이 날은 할 일이 없어요</p>
+  </section>
+
   <footer>
     <span><span id="count"></span> <small id="ver" class="ver"></small></span>
     <button id="clear" type="button">완료 항목 삭제</button>
   </footer>
 </main>
+
+<button id="fab" class="fab" type="button" aria-label="할 일 추가">＋</button>
+
+<!-- 등록/수정 화면 -->
+<div id="editor" class="editor" role="dialog" aria-modal="true" aria-label="할 일 등록" hidden>
+  <div class="ed-sheet">
+    <div class="ed-head">
+      <button type="button" id="edCancel" class="ghost">취소</button>
+      <strong id="edHeading">새 할 일</strong>
+      <button type="button" id="edSave" class="primary">저장</button>
+    </div>
+    <div class="ed-body">
+      <input id="edText" class="ed-title" type="text" placeholder="무엇을 해야 하나요?" maxlength="200" autocomplete="off">
+
+      <section>
+        <h4>라벨</h4>
+        <div class="labels" id="labels" aria-label="라벨 선택"></div>
+        <form id="newLabel" class="newlabel" autocomplete="off" hidden>
+          <input id="nlIcon" type="text" class="nl-icon" placeholder="🙂" aria-label="아이콘">
+          <input id="nlName" type="text" class="nl-name" placeholder="라벨 이름" maxlength="10" aria-label="라벨 이름">
+          <button type="submit" class="nl-save">저장</button>
+          <button type="button" id="nlCancel" class="nl-cancel">취소</button>
+          <div class="nl-suggest" id="nlSuggest"></div>
+        </form>
+      </section>
+
+      <section>
+        <h4>중요도</h4>
+        <div class="prio" id="edPrio"></div>
+      </section>
+
+      <section>
+        <h4>마감일</h4>
+        <div class="due">
+          <input id="edDue" type="date" aria-label="마감일">
+          <button type="button" class="chip" data-due="today">오늘</button>
+          <button type="button" class="chip" data-due="tomorrow">내일</button>
+          <button type="button" class="chip" data-due="">없음</button>
+        </div>
+      </section>
+
+      <section>
+        <h4>태그</h4>
+        <div class="tagchips" id="edTags"></div>
+        <input id="edTagInput" class="ed-input" type="text" placeholder="태그 입력 후 Enter (쉼표·띄어쓰기로 구분)" maxlength="40" autocomplete="off">
+        <div class="tagsug" id="edTagSug"></div>
+      </section>
+
+      <section>
+        <h4>체크리스트</h4>
+        <ul id="edChecks" class="edchecks"></ul>
+        <button type="button" id="edAddCheck" class="addcheck">☑ 체크리스트 추가</button>
+      </section>
+
+      <button type="button" id="edDelete" class="danger" hidden>이 할 일 삭제</button>
+    </div>
+  </div>
+</div>
+
 <div id="picker" class="picker" role="dialog" aria-label="라벨 선택" hidden></div>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

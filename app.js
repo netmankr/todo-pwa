@@ -1,5 +1,8 @@
+const APP_VERSION = "v7";
+
 const KEY = "todos-v1";
 const LABEL_KEY = "labels-v1";
+const UI_KEY = "ui-v1";
 const DEFAULT_LABELS = [
   { id: "pill", icon: "💊", name: "알약" },
   { id: "dev", icon: "💻", name: "개발" },
@@ -8,141 +11,283 @@ const DEFAULT_LABELS = [
   { id: "workout", icon: "🏃", name: "운동" },
   { id: "study", icon: "📚", name: "공부" },
 ];
+const PRIO = [
+  { v: 0, name: "없음" },
+  { v: 1, name: "낮음" },
+  { v: 2, name: "보통" },
+  { v: 3, name: "높음" },
+];
+const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 
-let todos = JSON.parse(localStorage.getItem(KEY) || "[]");
-let labels = JSON.parse(localStorage.getItem(LABEL_KEY) || "null") || DEFAULT_LABELS;
-let filter = "all";
-let selected = null; // 새 할 일에 붙일 라벨 id
-
+/* ---------- 유틸 ---------- */
 const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text; // textContent만 사용: XSS 방지
+  return e;
+}
+const load = (k, d) => {
+  try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; }
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+const pad = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => ymd(new Date());
+const parseYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const dayDiff = (s) => Math.round((parseYmd(s) - parseYmd(todayStr())) / 864e5);
+
+/* ---------- 데이터 ---------- */
+// 예전 버전에서 저장한 할 일(필드가 부족한 것)도 그대로 읽을 수 있게 기본값을 채운다.
+function normalize(t) {
+  return {
+    id: t.id ?? uid(),
+    text: String(t.text ?? ""),
+    done: !!t.done,
+    label: t.label ?? null,
+    tags: Array.isArray(t.tags) ? t.tags.map(String) : [],
+    priority: [0, 1, 2, 3].includes(+t.priority) ? +t.priority : 0,
+    due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") ? t.due : null,
+    checklist: Array.isArray(t.checklist)
+      ? t.checklist.map((c) => ({ id: c.id ?? uid(), text: String(c.text ?? ""), done: !!c.done }))
+      : [],
+    createdAt: Number.isFinite(+t.createdAt) ? +t.createdAt : (Number.isFinite(+t.id) ? Math.floor(+t.id) : Date.now()),
+  };
+}
+
+let todos = load(KEY, []).map(normalize);
+let labels = load(LABEL_KEY, null) || DEFAULT_LABELS;
+const ui = Object.assign({ view: "list", sort: "new" }, load(UI_KEY, {}));
+
+let filter = "all";
+let query = "";
+let activeTag = null; // 소문자
+const nowD = new Date();
+let cal = { y: nowD.getFullYear(), m: nowD.getMonth() };
+let calSel = todayStr();
+const expanded = new Set(); // 체크리스트를 펼친 할 일 id
+
 const save = () => localStorage.setItem(KEY, JSON.stringify(todos));
 const saveLabels = () => localStorage.setItem(LABEL_KEY, JSON.stringify(labels));
+const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui));
 const labelOf = (id) => labels.find((l) => l.id === id);
 
-let editingLabels = false; // 라벨 편집(삭제) 모드
-let marked = new Set();    // 삭제하려고 선택한 라벨 id들
-
-function deleteMarked() {
-  const ids = new Set(marked);
-  labels = labels.filter((l) => !ids.has(l.id));
-  for (const t of todos) if (ids.has(t.label)) t.label = null; // 삭제된 라벨이 붙은 할 일은 라벨 없음으로
-  if (ids.has(selected)) selected = null;
-  marked.clear();
-  editingLabels = false;
-  saveLabels(); save();
-  renderLabels(); render();
+/* ---------- 검색 / 필터 / 정렬 ---------- */
+function matchesQuery(t) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const lab = labelOf(t.label);
+  const hay = [t.text, lab ? lab.name : "", ...t.tags.map((g) => "#" + g), ...t.checklist.map((c) => c.text)]
+    .join("\n").toLowerCase();
+  return q.split(/\s+/).every((tok) => hay.includes(tok));
 }
 
-function exitEdit() {
-  editingLabels = false; marked.clear();
-  renderLabels();
+function visible() {
+  return todos.filter((t) =>
+    (filter === "all" || (filter === "done") === t.done) &&
+    (!activeTag || t.tags.some((g) => g.toLowerCase() === activeTag)) &&
+    matchesQuery(t));
 }
 
-function renderLabels() {
-  const box = $("labels");
-  box.innerHTML = "";
-  for (const l of labels) {
-    const b = document.createElement("button");
-    b.type = "button";
-    if (editingLabels) {
-      const on = marked.has(l.id);
-      b.className = "chip del" + (on ? " ask" : "");
-      b.textContent = `${on ? "✔" : "✕"} ${l.icon} ${l.name}`;
-      b.onclick = () => { on ? marked.delete(l.id) : marked.add(l.id); renderLabels(); };
-    } else {
-      b.className = "chip" + (selected === l.id ? " on" : "");
-      b.textContent = `${l.icon} ${l.name}`;
-      b.onclick = () => { selected = selected === l.id ? null : l.id; renderLabels(); };
-    }
-    box.append(b);
+const SORTS = {
+  new: (a, b) => b.createdAt - a.createdAt,
+  prio: (a, b) => b.priority - a.priority || b.createdAt - a.createdAt,
+  due: (a, b) => {
+    const x = a.due || "9999-99-99", y = b.due || "9999-99-99";
+    return x < y ? -1 : x > y ? 1 : b.priority - a.priority || b.createdAt - a.createdAt;
+  },
+};
+
+function tagCounts() {
+  const m = new Map();
+  for (const t of todos) for (const g of t.tags) {
+    const k = g.toLowerCase();
+    const e = m.get(k) || { key: k, name: g, n: 0 };
+    e.n++; m.set(k, e);
   }
-  if (!editingLabels) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "chip add";
-    add.textContent = "+ 새 라벨";
-    add.onclick = () => {
-      const f = $("newLabel");
-      f.hidden = !f.hidden;
-      if (!f.hidden) $("nlIcon").focus();
+  return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+}
+
+/* ---------- 목록 항목 ---------- */
+function dueInfo(t) {
+  const d = dayDiff(t.due);
+  let text;
+  if (d === 0) text = "오늘";
+  else if (d === 1) text = "내일";
+  else if (d === -1) text = "어제";
+  else if (d < 0) text = `${-d}일 지남`;
+  else { const p = parseYmd(t.due); text = `${p.getMonth() + 1}/${p.getDate()}`; }
+  return { text, overdue: d < 0 && !t.done, today: d === 0 };
+}
+
+function itemEl(t) {
+  const li = el("li", "todo" + (t.done ? " done" : ""));
+  li.dataset.id = t.id;
+  const row = el("div", "row");
+
+  const cb = el("input");
+  cb.type = "checkbox";
+  cb.checked = t.done;
+  cb.setAttribute("aria-label", "완료");
+  cb.onchange = () => { t.done = cb.checked; save(); render(); };
+
+  const lab = labelOf(t.label);
+  const badge = el("button", "badge" + (lab ? "" : " none"), lab ? lab.icon : "＋");
+  badge.type = "button";
+  badge.title = lab ? lab.name : "라벨 없음";
+  badge.setAttribute("aria-label", "라벨 변경");
+  badge.disabled = t.done; // 완료된 할 일은 라벨 변경 불가
+  badge.onclick = (e) => { e.stopPropagation(); if (!t.done) openPicker(badge, t); };
+
+  const main = el("div", "main");
+  main.onclick = () => openEditor(t);
+  main.append(el("div", "text", t.text));
+
+  const meta = el("div", "meta");
+  if (t.priority > 0) meta.append(el("span", `pill p${t.priority}`, PRIO[t.priority].name));
+  if (t.due) {
+    const di = dueInfo(t);
+    meta.append(el("span", "pill due" + (di.overdue ? " over" : di.today ? " today" : ""), `📅 ${di.text}`));
+  }
+  if (t.checklist.length) {
+    const done = t.checklist.filter((c) => c.done).length;
+    const prog = el("button", "pill prog", `☑ ${done}/${t.checklist.length} ${expanded.has(t.id) ? "▴" : "▾"}`);
+    prog.type = "button";
+    prog.onclick = (e) => {
+      e.stopPropagation();
+      expanded.has(t.id) ? expanded.delete(t.id) : expanded.add(t.id);
+      render();
     };
-    box.append(add);
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "chip edit";
-    edit.textContent = "✎ 편집";
-    edit.onclick = () => { $("newLabel").hidden = true; editingLabels = true; renderLabels(); };
-    box.append(edit);
-  } else {
-    const n = marked.size;
-    const act = document.createElement("button");
-    act.type = "button";
-    act.id = "labelAction";
-    act.className = "chip " + (n ? "delete-go" : "edit");
-    act.textContent = n ? `삭제 (${n})` : "완료";
-    act.onclick = () => (n ? deleteMarked() : exitEdit());
-    box.append(act);
-    if (n) {
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "chip edit";
-      cancel.textContent = "취소";
-      cancel.onclick = exitEdit;
-      box.append(cancel);
+    meta.append(prog);
+  }
+  for (const g of t.tags) {
+    const tg = el("button", "pill tag", "#" + g);
+    tg.type = "button";
+    tg.onclick = (e) => { e.stopPropagation(); activeTag = g.toLowerCase(); render(); };
+    meta.append(tg);
+  }
+  if (meta.children.length) main.append(meta);
+
+  const del = el("button", "del", "✕");
+  del.type = "button";
+  del.setAttribute("aria-label", "삭제");
+  del.onclick = () => { todos = todos.filter((x) => x.id !== t.id); save(); render(); };
+
+  row.append(cb, badge, main, del);
+  li.append(row);
+
+  if (t.checklist.length && expanded.has(t.id)) {
+    const sub = el("ul", "sub");
+    for (const c of t.checklist) {
+      const s = el("li", c.done ? "done" : "");
+      const rd = el("input", "rd");
+      rd.type = "checkbox";
+      rd.checked = c.done;
+      rd.setAttribute("aria-label", "체크 항목 완료");
+      rd.onchange = () => { c.done = rd.checked; save(); render(); };
+      s.append(rd, el("span", "", c.text));
+      sub.append(s);
     }
+    li.append(sub);
+  }
+  return li;
+}
+
+/* ---------- 화면 렌더링 ---------- */
+function renderTagbar() {
+  const bar = $("tagbar");
+  const tags = tagCounts();
+  if (activeTag && !tags.some((x) => x.key === activeTag)) activeTag = null;
+  bar.hidden = tags.length === 0;
+  bar.innerHTML = "";
+  for (const x of tags) {
+    const b = el("button", "chip" + (activeTag === x.key ? " on" : ""), `#${x.name}`);
+    b.type = "button";
+    b.onclick = () => { activeTag = activeTag === x.key ? null : x.key; render(); };
+    bar.append(b);
   }
 }
 
-const APP_VERSION = "v6";
-$("ver").textContent = APP_VERSION;
-
-const SUGGEST = ["⭐", "🎧", "🏠", "✈️", "🎮", "🍽️", "❤️", "📞", "💰", "🧹"];
-const firstChar = (s) => {
-  s = s.trim();
-  if (!s) return "";
-  if (window.Intl && Intl.Segmenter) {
-    for (const x of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return x.segment;
-  }
-  return [...s][0];
-};
-for (const e of SUGGEST) {
-  const b = document.createElement("button");
-  b.type = "button"; b.textContent = e;
-  b.onclick = () => { $("nlIcon").value = e; $("nlName").focus(); };
-  $("nlSuggest").append(b);
+function renderList(items) {
+  const list = $("list");
+  list.innerHTML = "";
+  for (const t of [...items].sort(SORTS[ui.sort])) list.append(itemEl(t));
+  const empty = $("empty");
+  empty.hidden = items.length > 0;
+  empty.textContent = todos.length === 0
+    ? "아직 할 일이 없어요. 아래 ＋ 버튼으로 추가해 보세요"
+    : "조건에 맞는 할 일이 없어요";
 }
-const closeNewLabel = () => { $("newLabel").hidden = true; $("nlIcon").value = ""; $("nlName").value = ""; };
-$("nlCancel").onclick = closeNewLabel;
-$("newLabel").onsubmit = (e) => {
-  e.preventDefault();
-  const icon = firstChar($("nlIcon").value);
-  const name = $("nlName").value.trim();
-  if (!icon || !name) { (icon ? $("nlName") : $("nlIcon")).focus(); return; }
-  const l = { id: "c" + Date.now(), icon, name };
-  labels.push(l); saveLabels();
-  selected = l.id;
-  closeNewLabel();
-  renderLabels();
-};
 
-// 목록 항목의 아이콘을 누르면 바로 위에 뜨는 라벨 선택 창
+function renderCal(items) {
+  const byDate = new Map();
+  for (const t of items) if (t.due) {
+    if (!byDate.has(t.due)) byDate.set(t.due, []);
+    byDate.get(t.due).push(t);
+  }
+  $("calTitle").textContent = `${cal.y}년 ${cal.m + 1}월`;
+  const grid = $("calGrid");
+  grid.innerHTML = "";
+  DOW.forEach((d, i) => grid.append(el("div", "dow" + (i === 0 ? " sun" : i === 6 ? " sat" : ""), d)));
+
+  const startDow = new Date(cal.y, cal.m, 1).getDay();
+  const days = new Date(cal.y, cal.m + 1, 0).getDate();
+  for (let i = 0; i < startDow; i++) grid.append(el("div", "blank"));
+  const today = todayStr();
+  for (let d = 1; d <= days; d++) {
+    const key = `${cal.y}-${pad(cal.m + 1)}-${pad(d)}`;
+    const dayTodos = byDate.get(key) || [];
+    const b = el("button", "day" + (key === today ? " today" : "") + (key === calSel ? " sel" : ""));
+    b.type = "button";
+    b.dataset.date = key;
+    b.append(el("span", "num", String(d)));
+    const dots = el("span", "dots");
+    for (const t of [...dayTodos].sort(SORTS.prio).slice(0, 3)) dots.append(el("i", `dot p${t.priority}` + (t.done ? " done" : "")));
+    b.append(dots);
+    b.setAttribute("aria-label", `${cal.m + 1}월 ${d}일, 할 일 ${dayTodos.length}개`);
+    b.onclick = () => { calSel = key; render(); };
+    grid.append(b);
+  }
+
+  const sel = parseYmd(calSel);
+  const dayItems = byDate.get(calSel) || [];
+  $("calDayTitle").textContent = `${sel.getMonth() + 1}월 ${sel.getDate()}일 (${DOW[sel.getDay()]}) · ${dayItems.length}개`;
+  const cl = $("calList");
+  cl.innerHTML = "";
+  for (const t of [...dayItems].sort(SORTS.prio)) cl.append(itemEl(t));
+  $("calEmpty").hidden = dayItems.length > 0;
+}
+
+function render() {
+  closePicker();
+  document.querySelectorAll("#viewSeg button").forEach((b) => b.classList.toggle("active", b.dataset.view === ui.view));
+  document.querySelectorAll("#filters button").forEach((b) => b.classList.toggle("active", b.dataset.filter === filter));
+  $("listView").hidden = ui.view !== "list";
+  $("calView").hidden = ui.view !== "cal";
+  $("sort").hidden = ui.view !== "list";
+  $("sort").value = ui.sort;
+  renderTagbar();
+  const items = visible();
+  if (ui.view === "list") renderList(items); else renderCal(items);
+  $("count").textContent = `남은 할 일 ${todos.filter((t) => !t.done).length}개`;
+}
+
+/* ---------- 라벨 선택 창 (목록의 아이콘) ---------- */
 const picker = $("picker");
 function closePicker() { picker.hidden = true; }
 function openPicker(anchor, todo) {
   picker.innerHTML = "";
   const choose = (id) => { todo.label = id; save(); closePicker(); render(); };
   for (const l of labels) {
-    const b = document.createElement("button");
+    const b = el("button", "chip" + (todo.label === l.id ? " on" : ""), `${l.icon} ${l.name}`);
     b.type = "button";
-    b.className = "chip" + (todo.label === l.id ? " on" : "");
-    b.textContent = `${l.icon} ${l.name}`;
     b.onclick = () => choose(l.id);
     picker.append(b);
   }
-  const none = document.createElement("button");
+  const none = el("button", "chip none" + (!todo.label ? " on" : ""), "라벨 없음");
   none.type = "button";
-  none.className = "chip none" + (!todo.label ? " on" : "");
-  none.textContent = "라벨 없음";
   none.onclick = () => choose(null);
   picker.append(none);
 
@@ -158,93 +303,294 @@ function openPicker(anchor, todo) {
 document.addEventListener("pointerdown", (e) => {
   if (!picker.hidden && !picker.contains(e.target) && !e.target.classList.contains("badge")) closePicker();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
 window.addEventListener("scroll", closePicker, true);
 window.addEventListener("resize", closePicker);
 
-function render() {
-  closePicker();
-  const list = $("list");
-  list.innerHTML = "";
-  const shown = todos.filter((t) =>
-    filter === "all" ? true : filter === "done" ? t.done : !t.done);
+/* ---------- 등록 / 수정 화면 ---------- */
+let draft = null;
+let editingId = null;
 
-  for (const t of shown) {
-    const li = document.createElement("li");
-    if (t.done) li.className = "done";
-
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = t.done;
-    cb.onchange = () => { t.done = cb.checked; save(); render(); };
-
-    const lab = labelOf(t.label);
-    const badge = document.createElement("button");
-    badge.type = "button";
-    badge.className = "badge" + (lab ? "" : " none");
-    badge.textContent = lab ? lab.icon : "＋";
-    badge.title = lab ? lab.name : "라벨 없음";
-    badge.setAttribute("aria-label", "라벨 변경");
-    badge.disabled = t.done; // 완료된 할 일은 라벨 변경 불가
-    badge.onclick = (e) => { e.stopPropagation(); if (!t.done) openPicker(badge, t); };
-
-    const span = document.createElement("span");
-    span.className = "text";
-    span.textContent = t.text; // textContent: XSS 방지
-    span.ondblclick = () => {
-      const inp = document.createElement("input");
-      inp.className = "edit"; inp.value = t.text; inp.maxLength = 200;
-      let done = false;
-      const commit = (ok) => {
-        if (done) return; done = true;
-        if (ok && inp.value.trim()) { t.text = inp.value.trim(); save(); }
-        render();
-      };
-      inp.onkeydown = (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") commit(false); };
-      inp.onblur = () => commit(true);
-      span.replaceWith(inp); inp.focus(); inp.select();
-    };
-
-    const del = document.createElement("button");
-    del.className = "del";
-    del.textContent = "✕";
-    del.setAttribute("aria-label", "삭제");
-    del.onclick = () => { todos = todos.filter((x) => x.id !== t.id); save(); render(); };
-
-    li.append(cb, badge, span, del);
-    list.append(li);
-  }
-
-  $("empty").hidden = shown.length > 0;
-  $("count").textContent = `남은 할 일 ${todos.filter((t) => !t.done).length}개`;
-  document.querySelectorAll("#filters button").forEach((b) =>
-    b.classList.toggle("active", b.dataset.filter === filter));
+function blankDraft(preset = {}) {
+  return { text: "", done: false, label: null, tags: [], priority: 0, due: preset.due || null, checklist: [] };
 }
 
-$("form").onsubmit = (e) => {
-  e.preventDefault();
-  const text = $("input").value.trim();
-  if (!text) return;
-  todos.unshift({ id: Date.now() + Math.random(), text, done: false, label: selected });
-  $("input").value = "";
-  save(); render();
+function openEditor(todo, preset) {
+  editingId = todo ? todo.id : null;
+  draft = todo ? clone(todo) : blankDraft(preset);
+  editingLabels = false; marked.clear();
+  $("newLabel").hidden = true;
+  $("edHeading").textContent = todo ? "할 일 수정" : "새 할 일";
+  $("edDelete").hidden = !todo;
+  $("edText").value = draft.text;
+  $("edDue").value = draft.due || "";
+  $("edTagInput").value = "";
+  renderLabels(); renderPrio(); renderEdTags(); renderEdChecks();
+  $("editor").hidden = false;
+  document.body.classList.add("noscroll");
+  $("editor").querySelector(".ed-body").scrollTop = 0;
+  if (!todo) $("edText").focus();
+}
+
+function closeEditor() {
+  $("editor").hidden = true;
+  document.body.classList.remove("noscroll");
+  draft = null; editingId = null;
+}
+
+function saveEditor() {
+  commitTagInput();
+  draft.text = $("edText").value.trim();
+  if (!draft.text) { $("edText").focus(); $("edText").classList.add("err"); return; }
+  draft.checklist = draft.checklist.filter((c) => c.text.trim()).map((c) => ({ ...c, text: c.text.trim() }));
+  if (editingId != null) {
+    const i = todos.findIndex((x) => x.id === editingId);
+    if (i >= 0) todos[i] = normalize({ ...todos[i], ...draft, id: editingId });
+  } else {
+    todos.unshift(normalize({ ...draft, id: uid(), createdAt: Date.now() }));
+  }
+  save();
+  closeEditor();
+  render();
+}
+
+$("edText").addEventListener("input", () => $("edText").classList.remove("err"));
+$("edText").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("edAddCheck").focus(); } });
+$("edSave").onclick = saveEditor;
+$("edCancel").onclick = closeEditor;
+$("edDelete").onclick = () => {
+  todos = todos.filter((x) => x.id !== editingId);
+  save(); closeEditor(); render();
+};
+$("fab").onclick = () => openEditor(null, { due: ui.view === "cal" ? calSel : null });
+
+/* 중요도 */
+function renderPrio() {
+  const box = $("edPrio");
+  box.innerHTML = "";
+  for (const p of PRIO) {
+    const b = el("button", `chip prio-chip p${p.v}` + (draft.priority === p.v ? " on" : ""), p.name);
+    b.type = "button";
+    b.onclick = () => { draft.priority = p.v; renderPrio(); };
+    box.append(b);
+  }
+}
+
+/* 마감일 */
+$("edDue").addEventListener("change", () => { draft.due = $("edDue").value || null; });
+document.querySelectorAll("[data-due]").forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.due;
+    const d = new Date();
+    if (k === "tomorrow") d.setDate(d.getDate() + 1);
+    draft.due = k === "" ? null : ymd(d);
+    $("edDue").value = draft.due || "";
+  };
+});
+
+/* 태그 */
+function addTag(raw) {
+  const name = raw.replace(/^#+/, "").trim().replace(/\s+/g, "-").slice(0, 20);
+  if (!name) return;
+  if (draft.tags.some((g) => g.toLowerCase() === name.toLowerCase())) return;
+  draft.tags.push(name);
+}
+function commitTagInput() {
+  const inp = $("edTagInput");
+  inp.value.split(/[,\s]+/).forEach(addTag);
+  inp.value = "";
+  renderEdTags();
+}
+function renderEdTags() {
+  const box = $("edTags");
+  box.innerHTML = "";
+  draft.tags.forEach((g, i) => {
+    const b = el("button", "chip on tagx", `#${g} ✕`);
+    b.type = "button";
+    b.onclick = () => { draft.tags.splice(i, 1); renderEdTags(); };
+    box.append(b);
+  });
+  const sug = $("edTagSug");
+  sug.innerHTML = "";
+  const have = new Set(draft.tags.map((g) => g.toLowerCase()));
+  for (const x of tagCounts().filter((x) => !have.has(x.key)).slice(0, 8)) {
+    const b = el("button", "chip", `#${x.name}`);
+    b.type = "button";
+    b.onclick = () => { addTag(x.name); renderEdTags(); };
+    sug.append(b);
+  }
+}
+$("edTagInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commitTagInput(); }
+});
+$("edTagInput").addEventListener("input", () => {
+  if (/[,\s]$/.test($("edTagInput").value)) commitTagInput();
+});
+$("edTagInput").addEventListener("blur", commitTagInput);
+
+/* 체크리스트 */
+function renderEdChecks(focusIdx) {
+  const ul = $("edChecks");
+  ul.innerHTML = "";
+  draft.checklist.forEach((c, i) => {
+    const li = el("li", "ckrow" + (c.done ? " done" : ""));
+    const rd = el("input", "rd");
+    rd.type = "checkbox";
+    rd.checked = c.done;
+    rd.setAttribute("aria-label", "체크");
+    rd.onchange = () => { c.done = rd.checked; li.classList.toggle("done", c.done); };
+    const inp = el("input", "ck-text");
+    inp.type = "text";
+    inp.value = c.text;
+    inp.placeholder = "항목";
+    inp.maxLength = 100;
+    inp.addEventListener("input", () => { c.text = inp.value; });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!inp.value.trim()) return;
+        draft.checklist.splice(i + 1, 0, { id: uid(), text: "", done: false });
+        renderEdChecks(i + 1);
+      } else if (e.key === "Backspace" && inp.value === "") {
+        e.preventDefault();
+        draft.checklist.splice(i, 1);
+        renderEdChecks(Math.max(0, i - 1));
+      }
+    });
+    const x = el("button", "x", "✕");
+    x.type = "button";
+    x.setAttribute("aria-label", "항목 삭제");
+    x.onclick = () => { draft.checklist.splice(i, 1); renderEdChecks(); };
+    li.append(rd, inp, x);
+    ul.append(li);
+    if (i === focusIdx) inp.focus(); // 터치 직후 바로 포커스해야 모바일 키보드가 안정적으로 열린다
+  });
+}
+$("edAddCheck").onclick = () => {
+  draft.checklist.push({ id: uid(), text: "", done: false });
+  renderEdChecks(draft.checklist.length - 1);
 };
 
+/* 라벨 (등록 화면) */
+let editingLabels = false; // 라벨 편집(삭제) 모드
+const marked = new Set();  // 삭제하려고 선택한 라벨 id들
+
+function deleteMarked() {
+  const ids = new Set(marked);
+  labels = labels.filter((l) => !ids.has(l.id));
+  for (const t of todos) if (ids.has(t.label)) t.label = null; // 삭제된 라벨이 붙은 할 일은 라벨 없음으로
+  if (draft && ids.has(draft.label)) draft.label = null;
+  marked.clear();
+  editingLabels = false;
+  saveLabels(); save();
+  renderLabels(); render();
+}
+function exitEdit() { editingLabels = false; marked.clear(); renderLabels(); }
+
+function renderLabels() {
+  const box = $("labels");
+  box.innerHTML = "";
+  for (const l of labels) {
+    const b = el("button");
+    b.type = "button";
+    if (editingLabels) {
+      const on = marked.has(l.id);
+      b.className = "chip del" + (on ? " ask" : "");
+      b.textContent = `${on ? "✔" : "✕"} ${l.icon} ${l.name}`;
+      b.onclick = () => { on ? marked.delete(l.id) : marked.add(l.id); renderLabels(); };
+    } else {
+      b.className = "chip" + (draft && draft.label === l.id ? " on" : "");
+      b.textContent = `${l.icon} ${l.name}`;
+      b.onclick = () => { draft.label = draft.label === l.id ? null : l.id; renderLabels(); };
+    }
+    box.append(b);
+  }
+  if (!editingLabels) {
+    const add = el("button", "chip add", "+ 새 라벨");
+    add.type = "button";
+    add.onclick = () => {
+      const f = $("newLabel");
+      f.hidden = !f.hidden;
+      if (!f.hidden) $("nlIcon").focus();
+    };
+    box.append(add);
+    const edit = el("button", "chip edit", "✎ 편집");
+    edit.type = "button";
+    edit.onclick = () => { $("newLabel").hidden = true; editingLabels = true; renderLabels(); };
+    box.append(edit);
+  } else {
+    const n = marked.size;
+    const act = el("button", "chip " + (n ? "delete-go" : "edit"), n ? `삭제 (${n})` : "완료");
+    act.type = "button";
+    act.id = "labelAction";
+    act.onclick = () => (n ? deleteMarked() : exitEdit());
+    box.append(act);
+    if (n) {
+      const cancel = el("button", "chip edit", "취소");
+      cancel.type = "button";
+      cancel.onclick = exitEdit;
+      box.append(cancel);
+    }
+  }
+}
+
+const SUGGEST = ["⭐", "🎧", "🏠", "✈️", "🎮", "🍽️", "❤️", "📞", "💰", "🧹"];
+const firstChar = (s) => {
+  s = s.trim();
+  if (!s) return "";
+  if (window.Intl && Intl.Segmenter) {
+    for (const x of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return x.segment;
+  }
+  return [...s][0];
+};
+for (const e of SUGGEST) {
+  const b = el("button", "", e);
+  b.type = "button";
+  b.onclick = () => { $("nlIcon").value = e; $("nlName").focus(); };
+  $("nlSuggest").append(b);
+}
+const closeNewLabel = () => { $("newLabel").hidden = true; $("nlIcon").value = ""; $("nlName").value = ""; };
+$("nlCancel").onclick = closeNewLabel;
+$("newLabel").onsubmit = (e) => {
+  e.preventDefault();
+  const icon = firstChar($("nlIcon").value);
+  const name = $("nlName").value.trim();
+  if (!icon || !name) { (icon ? $("nlName") : $("nlIcon")).focus(); return; }
+  const l = { id: "c" + Date.now(), icon, name };
+  labels.push(l); saveLabels();
+  if (draft) draft.label = l.id;
+  closeNewLabel();
+  renderLabels();
+};
+
+/* ---------- 메인 화면 이벤트 ---------- */
+$("viewSeg").onclick = (e) => {
+  const v = e.target.dataset.view;
+  if (v) { ui.view = v; saveUi(); render(); }
+};
 $("filters").onclick = (e) => {
   if (e.target.dataset.filter) { filter = e.target.dataset.filter; render(); }
 };
-
+$("sort").onchange = () => { ui.sort = $("sort").value; saveUi(); render(); };
+$("search").addEventListener("input", () => { query = $("search").value; render(); });
 $("clear").onclick = () => { todos = todos.filter((t) => !t.done); save(); render(); };
+$("calPrev").onclick = () => { cal.m--; if (cal.m < 0) { cal.m = 11; cal.y--; } render(); };
+$("calNext").onclick = () => { cal.m++; if (cal.m > 11) { cal.m = 0; cal.y++; } render(); };
+$("calToday").onclick = () => { const d = new Date(); cal = { y: d.getFullYear(), m: d.getMonth() }; calSel = todayStr(); render(); };
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("editor").hidden) closeEditor(); else closePicker();
+});
 
-renderLabels();
+$("ver").textContent = APP_VERSION;
 render();
 
+/* ---------- PWA ---------- */
 if ("serviceWorker" in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
   // 새 버전이 활성화되면 한 번만 자동 새로고침 (첫 설치 때는 제외)
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    if (hadController && !reloaded && $("editor").hidden) { reloaded = true; location.reload(); }
   });
   navigator.serviceWorker.register("sw.js").then((reg) => {
     reg.update();
