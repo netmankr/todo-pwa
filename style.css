@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Noto Sans KR", sans-serif; background: #f4f5f7; color: #222; }
+.app { max-width: 480px; margin: 40px auto; padding: 24px; background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,.08); }
+h1 { margin: 0 0 16px; font-size: 24px; }
+#form { display: flex; gap: 8px; }
+#input { flex: 1; padding: 10px 12px; font-size: 16px; border: 1px solid #ccd; border-radius: 8px; }
+button { cursor: pointer; font: inherit; }
+#form button { padding: 0 16px; border: 0; border-radius: 8px; background: #ff7a29; color: #fff; font-weight: 600; }
+.filters { display: flex; gap: 6px; margin: 16px 0 8px; }
+.filters button { padding: 4px 12px; border: 1px solid #ddd; border-radius: 999px; background: #fff; }
+.filters button.active { background: #222; color: #fff; border-color: #222; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid #eee; }
+li span { flex: 1; word-break: break-word; }
+li.done span { text-decoration: line-through; color: #999; }
+li .del { border: 0; background: none; color: #c33; font-size: 18px; }
+li input[type=checkbox] { width: 18px; height: 18px; }
+.empty { text-align: center; color: #999; margin: 24px 0; }
+footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; color: #666; }
+#clear { border: 0; background: none; color: #888; text-decoration: underline; }
