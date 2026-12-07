@@ -1,4 +1,4 @@
-const APP_VERSION = "v11";
+const APP_VERSION = "v12";
 const APP_DATE = "2026-12-07";
 
 const KEY = "todos-v1";
@@ -40,6 +40,13 @@ const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const todayStr = () => ymd(new Date());
 const parseYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const localDT = (d) => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const parseDT = (s) => {
+  const [dp, tp] = String(s).split("T");
+  const [y, m, d] = dp.split("-").map(Number);
+  const [hh, mm] = tp.split(":").map(Number);
+  return new Date(y, m - 1, d, hh, mm, 0, 0);
+};
 const dayDiff = (s) => Math.round((parseYmd(s) - parseYmd(todayStr())) / 864e5);
 
 /* ---------- 데이터 ---------- */
@@ -56,6 +63,8 @@ function normalize(t) {
     checklist: Array.isArray(t.checklist)
       ? t.checklist.map((c) => ({ id: c.id ?? uid(), text: String(c.text ?? ""), done: !!c.done }))
       : [],
+    remind: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t.remind || "") ? t.remind : null,
+    notified: !!t.notified,
     createdAt: Number.isFinite(+t.createdAt) ? +t.createdAt : (Number.isFinite(+t.id) ? Math.floor(+t.id) : Date.now()),
   };
 }
@@ -206,6 +215,14 @@ function itemEl(t) {
   if (t.due) {
     const di = dueInfo(t);
     meta.append(el("span", "pill due" + (di.overdue ? " over" : di.today ? " today" : ""), `📅 ${di.text}`));
+  }
+  if (t.remind) {
+    const at = parseDT(t.remind);
+    const past = at.getTime() <= Date.now();
+    const sameDay = ymd(at) === todayStr();
+    const when = sameDay ? `${pad(at.getHours())}:${pad(at.getMinutes())}`
+      : `${at.getMonth() + 1}/${at.getDate()} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    meta.append(el("span", "pill bell" + (past && !t.done ? " over" : ""), `🔔 ${when}`));
   }
   if (t.checklist.length) {
     const done = t.checklist.filter((c) => c.done).length;
@@ -465,7 +482,7 @@ let draft = null;
 let editingId = null;
 
 function blankDraft(preset = {}) {
-  return { text: "", done: false, label: null, tags: [], priority: 0, due: preset.due || null, checklist: [] };
+  return { text: "", done: false, label: null, tags: [], priority: 0, due: preset.due || null, checklist: [], remind: null, notified: false };
 }
 
 function openEditor(todo, preset) {
@@ -477,6 +494,8 @@ function openEditor(todo, preset) {
   $("edDelete").hidden = !todo;
   $("edText").value = draft.text;
   $("edDue").value = draft.due || "";
+  $("edRemind").value = draft.remind || "";
+  updateRemindHint();
   $("edTagInput").value = "";
   renderLabels(); renderPrio(); renderEdTags(); renderEdChecks();
   $("editor").hidden = false;
@@ -496,15 +515,21 @@ function saveEditor() {
   draft.text = $("edText").value.trim();
   if (!draft.text) { $("edText").focus(); $("edText").classList.add("err"); return; }
   draft.checklist = draft.checklist.filter((c) => c.text.trim()).map((c) => ({ ...c, text: c.text.trim() }));
+  const hadRemind = draft.remind;
   if (editingId != null) {
     const i = todos.findIndex((x) => x.id === editingId);
-    if (i >= 0) todos[i] = normalize({ ...todos[i], ...draft, id: editingId });
+    if (i >= 0) {
+      if (todos[i].remind !== draft.remind) draft.notified = false; // 시간을 바꾸면 다시 알린다
+      todos[i] = normalize({ ...todos[i], ...draft, id: editingId });
+    }
   } else {
     todos.unshift(normalize({ ...draft, id: uid(), createdAt: Date.now() }));
   }
   save();
   closeEditor();
   render();
+  if (hadRemind) askNotifyPermission();
+  scheduleReminders();
 }
 
 $("edText").addEventListener("input", () => $("edText").classList.remove("err"));
@@ -539,6 +564,8 @@ document.querySelectorAll("[data-due]").forEach((b) => {
     if (k === "tomorrow") d.setDate(d.getDate() + 1);
     draft.due = k === "" ? null : ymd(d);
     $("edDue").value = draft.due || "";
+  $("edRemind").value = draft.remind || "";
+  updateRemindHint();
   };
 });
 
@@ -916,7 +943,134 @@ $("trEmpty").onclick = () => askConfirm("휴지통 비우기", `${trash.length}�
   toast("휴지통을 비웠어요");
 });
 
+
+/* ---------- 알림 ---------- */
+const canNotify = () => "Notification" in window;
+const hasTriggers = () => canNotify() && "showTrigger" in Notification.prototype;
+const remindAt = (t) => (t.remind ? parseDT(t.remind).getTime() : 0);
+const needsAlarm = (t) => t.remind && !t.notified && !t.done;
+
+async function askNotifyPermission() {
+  if (!canNotify()) { toast("이 브라우저는 알림을 지원하지 않아요"); return false; }
+  if (Notification.permission === "granted") return true;
+  if (Notification.permission === "denied") {
+    toast("알림이 꺼져 있어요. 브라우저 설정에서 허용해 주세요");
+    return false;
+  }
+  const res = await Notification.requestPermission();
+  if (res !== "granted") toast("알림을 허용하지 않아 소리가 울리지 않아요");
+  return res === "granted";
+}
+
+async function showAlarm(t) {
+  const body = t.due ? `마감 ${t.due}` : "알림 시간이 되었어요";
+  const reg = navigator.serviceWorker ? await navigator.serviceWorker.ready.catch(() => null) : null;
+  if (reg && Notification.permission === "granted") {
+    await reg.showNotification(t.text, { body, tag: "todo-" + t.id, icon: "icons/icon-192.png", badge: "icons/icon-192.png", renotify: true });
+  } else {
+    toast(`🔔 ${t.text}`);
+  }
+}
+
+const timers = new Map();
+const MAX_DELAY = 2 ** 31 - 1;
+
+// 앱이 열려 있는 동안의 예약 + 열었을 때 지난 알림 처리
+async function scheduleReminders() {
+  for (const id of timers.keys()) clearTimeout(timers.get(id));
+  timers.clear();
+
+  const now = Date.now();
+  const missed = todos.filter((t) => needsAlarm(t) && remindAt(t) <= now);
+  if (missed.length) {
+    for (const t of missed) t.notified = true;
+    save();
+    for (const t of missed.slice(0, 3)) await showAlarm(t);
+    toast(missed.length === 1 ? `🔔 지난 알림: ${missed[0].text}` : `🔔 지난 알림 ${missed.length}개`);
+    render();
+  }
+
+  for (const t of todos.filter((x) => needsAlarm(x) && remindAt(x) > now)) {
+    const delay = remindAt(t) - Date.now();
+    if (delay > MAX_DELAY) continue;
+    timers.set(t.id, setTimeout(async () => {
+      const cur = todos.find((x) => String(x.id) === String(t.id));
+      if (!cur || !needsAlarm(cur)) return;
+      cur.notified = true; save();
+      await showAlarm(cur);
+      render();
+    }, delay));
+  }
+}
+
+// 화면으로 돌아올 때마다 지난 알림을 확인한다
+document.addEventListener("visibilitychange", () => { if (!document.hidden) scheduleReminders(); });
+
+/* 알림 입력 */
+function updateRemindHint() {
+  const h = $("remindHint");
+  const on = !!$("edRemind").value;
+  $("edIcs").hidden = !on;
+  if (!on) { h.textContent = "알림을 쓰려면 시각을 정하세요"; return; }
+  h.textContent = hasTriggers()
+    ? "앱이 닫혀 있어도 알림이 울립니다"
+    : "앱을 닫으면 울리지 않습니다. 아래 버튼으로 폰 캘린더에 등록하면 확실합니다";
+}
+$("edRemind").addEventListener("change", () => {
+  draft.remind = $("edRemind").value || null;
+  updateRemindHint();
+});
+document.querySelectorAll("[data-remind]").forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.remind;
+    let v = null;
+    if (k === "1h") { const d = new Date(Date.now() + 36e5); d.setSeconds(0, 0); v = localDT(d); }
+    else if (k === "due9") {
+      const base = draft.due ? parseYmd(draft.due) : new Date();
+      base.setHours(9, 0, 0, 0);
+      v = localDT(base);
+    }
+    draft.remind = v;
+    $("edRemind").value = v || "";
+    updateRemindHint();
+  };
+});
+
+/* 폰 캘린더(.ics)로 내보내기 — 구글·네이버·기본 캘린더 모두 가져올 수 있다 */
+function icsFor(t) {
+  const start = parseDT(t.remind);
+  const end = new Date(start.getTime() + 30 * 60000);
+  const z = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+  const esc = (s) => String(s).replace(/([\\;,])/g, "\\$1").replace(/\n/g, "\\n");
+  return [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//todo-pwa//KO", "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:todo-${t.id}@todo-pwa`,
+    `DTSTAMP:${z(new Date())}`,
+    `DTSTART:${z(start)}`,
+    `DTEND:${z(end)}`,
+    `SUMMARY:${esc(t.text)}`,
+    "BEGIN:VALARM", "TRIGGER:PT0M", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.text)}`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+}
+
+$("edIcs").onclick = () => {
+  const text = $("edText").value.trim();
+  if (!text) { $("edText").focus(); $("edText").classList.add("err"); return; }
+  if (!$("edRemind").value) return;
+  const blob = new Blob([icsFor({ id: editingId || "new", text, remind: $("edRemind").value })], { type: "text/calendar" });
+  const url = URL.createObjectURL(blob);
+  const a = el("a");
+  a.href = url;
+  a.download = "todo-alarm.ics";
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast("캘린더 파일을 저장했어요. 열어서 추가하세요");
+};
+
 render();
+scheduleReminders();
 
 /* ---------- PWA ---------- */
 if ("serviceWorker" in navigator) {

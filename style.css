@@ -182,3 +182,9 @@ li.todo.moving { outline: 2px solid var(--primary); outline-offset: -2px; border
 .movebar .mv { border: 1px solid var(--primary); background: #fff; color: var(--primary); border-radius: 8px; width: 32px; height: 34px; font-size: 13px; padding: 0; }
 .movebar .mv.ok { width: auto; padding: 0 10px; background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
 .movebar .mv:disabled { opacity: .35; border-color: var(--line); color: #94a3b8; }
+
+/* 알림 */
+.pill.bell { color: var(--primary); background: var(--primary-soft); }
+.pill.bell.over { color: var(--p3); background: #fee8e8; font-weight: 600; }
+.hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+#edRemind { padding: 7px 10px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfe; color: var(--text); }

@@ -1,5 +1,5 @@
-const CACHE = "todo-v11";
-const FILES = ["./", "index.html", "style.css?v=11", "app.js?v=11", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "todo-v12";
+const FILES = ["./", "index.html", "style.css?v=12", "app.js?v=12", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
 
 // 설치 시 브라우저 HTTP 캐시를 거치지 않고 항상 최신 파일을 받는다.
 self.addEventListener("install", (e) => e.waitUntil(
@@ -24,4 +24,14 @@ self.addEventListener("fetch", (e) => {
         return res;
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match("index.html"))));
+});
+
+// 알림을 누르면 앱 창을 띄운다
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of all) if ("focus" in c) return c.focus();
+    if (clients.openWindow) return clients.openWindow("./index.html");
+  })());
 });
