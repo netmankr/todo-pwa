@@ -1,4 +1,4 @@
-const APP_VERSION = "v10";
+const APP_VERSION = "v11";
 const APP_DATE = "2026-12-07";
 
 const KEY = "todos-v1";
@@ -62,7 +62,8 @@ function normalize(t) {
 
 let todos = load(KEY, []).map(normalize);
 let labels = load(LABEL_KEY, null) || DEFAULT_LABELS;
-const ui = Object.assign({ view: "list", sort: "new" }, load(UI_KEY, {}));
+const ui = Object.assign({ view: "list", sort: "manual" }, load(UI_KEY, {}));
+if (!["manual", "prio", "due"].includes(ui.sort)) ui.sort = "manual";
 
 let filter = "all";
 let query = "";
@@ -71,6 +72,9 @@ const nowD = new Date();
 let cal = { y: nowD.getFullYear(), m: nowD.getMonth() };
 let calSel = todayStr();
 const expanded = new Set(); // 체크리스트를 펼친 할 일 id
+let shownOrder = [];        // 목록에 그려진 순서 (순서 이동에 사용)
+let reorderId = null;       // 길게 눌러 순서를 바꾸는 중인 할 일 id
+const LONG_PRESS_MS = 500;
 
 let trash = load(TRASH_KEY, []).map((t) => ({ ...normalize(t), deletedAt: Number.isFinite(+t.deletedAt) ? +t.deletedAt : Date.now() }));
 
@@ -144,7 +148,7 @@ function visible() {
 }
 
 const SORTS = {
-  new: (a, b) => b.createdAt - a.createdAt,
+  manual: null, // 직접 정렬: todos 배열 순서를 그대로 쓴다
   prio: (a, b) => b.priority - a.priority || b.createdAt - a.createdAt,
   due: (a, b) => {
     const x = a.due || "9999-99-99", y = b.due || "9999-99-99";
@@ -194,7 +198,7 @@ function itemEl(t) {
   badge.onclick = (e) => { e.stopPropagation(); if (!t.done) openPicker(badge, t); };
 
   const main = el("div", "main");
-  main.onclick = () => openEditor(t);
+  main.onclick = () => { if (lpFired) { lpFired = false; return; } openEditor(t); };
   main.append(el("div", "text", t.text));
 
   const meta = el("div", "meta");
@@ -222,13 +226,34 @@ function itemEl(t) {
   }
   if (meta.children.length) main.append(meta);
 
-  const del = el("button", "del", "✕");
-  del.type = "button";
-  del.setAttribute("aria-label", "삭제");
-  del.onclick = () => deleteWithUndo([t.id]);
-
-  row.append(cb, badge, main, del);
+  const moving = String(reorderId) === String(t.id);
+  if (moving) {
+    li.classList.add("moving");
+    main.onclick = exitReorder; // 이동 중에는 수정 화면을 열지 않는다
+    const bar = el("div", "movebar");
+    const idx = shownOrder.findIndex((x) => String(x.id) === String(t.id));
+    const up = el("button", "mv", "▲");
+    up.type = "button"; up.setAttribute("aria-label", "위로 이동");
+    up.disabled = idx <= 0;
+    up.onclick = (e) => { e.stopPropagation(); moveItem(t.id, -1); };
+    const down = el("button", "mv", "▼");
+    down.type = "button"; down.setAttribute("aria-label", "아래로 이동");
+    down.disabled = idx < 0 || idx >= shownOrder.length - 1;
+    down.onclick = (e) => { e.stopPropagation(); moveItem(t.id, 1); };
+    const ok = el("button", "mv ok", "완료");
+    ok.type = "button";
+    ok.onclick = (e) => { e.stopPropagation(); exitReorder(); };
+    bar.append(up, down, ok);
+    row.append(cb, badge, main, bar);
+  } else {
+    const del = el("button", "del", "✕");
+    del.type = "button";
+    del.setAttribute("aria-label", "삭제");
+    del.onclick = () => deleteWithUndo([t.id]);
+    row.append(cb, badge, main, del);
+  }
   li.append(row);
+  attachLongPress(li, t);
 
   if (t.checklist.length && expanded.has(t.id)) {
     const sub = el("ul", "sub");
@@ -246,6 +271,74 @@ function itemEl(t) {
   }
   return li;
 }
+
+/* ---------- 순서 바꾸기 (길게 누르기) ---------- */
+function exitReorder() {
+  if (reorderId === null) return;
+  reorderId = null;
+  render();
+}
+
+function moveItem(id, dir) {
+  const i = shownOrder.findIndex((x) => String(x.id) === String(id));
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= shownOrder.length) return;
+  // 화면에 보이는 이웃과 자리를 맞바꾼다 (검색·필터 중에도 자연스럽게 동작)
+  const a = todos.indexOf(shownOrder[i]);
+  const b = todos.indexOf(shownOrder[j]);
+  if (a < 0 || b < 0) return;
+  [todos[a], todos[b]] = [todos[b], todos[a]];
+  save();
+  render();
+  const liEl = document.querySelector("li.todo.moving");
+  if (liEl) liEl.scrollIntoView({ block: "nearest" });
+}
+
+let lpTimer = null, lpFrom = null, lpFired = false;
+function cancelLongPress() { clearTimeout(lpTimer); lpTimer = null; lpFrom = null; }
+
+function attachLongPress(li, t) {
+  li.addEventListener("contextmenu", (e) => e.preventDefault());
+  li.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, input, select, a")) return; // 버튼·체크박스는 제외
+    lpFired = false;
+    lpFrom = { x: e.clientX, y: e.clientY };
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {
+      lpFired = true;
+      cancelLongPress();
+      if (ui.view !== "list") {
+        toast("목록 화면에서 순서를 바꿀 수 있어요", "목록 보기", () => {
+          ui.view = "list"; ui.sort = "manual"; saveUi();
+          reorderId = t.id;
+          render();
+        });
+        return;
+      }
+      if (ui.sort !== "manual") {
+        toast("‘직접 정렬’일 때 순서를 바꿀 수 있어요", "바꾸기", () => {
+          ui.sort = "manual"; saveUi();
+          reorderId = t.id;
+          render();
+        });
+        return;
+      }
+      reorderId = t.id;
+      if (navigator.vibrate) navigator.vibrate(15);
+      render();
+    }, LONG_PRESS_MS);
+  });
+  li.addEventListener("pointermove", (e) => {
+    if (!lpFrom) return;
+    if (Math.abs(e.clientX - lpFrom.x) > 10 || Math.abs(e.clientY - lpFrom.y) > 10) cancelLongPress();
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) li.addEventListener(ev, cancelLongPress);
+}
+
+// 바깥을 누르면 이동 모드를 끝낸다
+document.addEventListener("pointerdown", (e) => {
+  if (reorderId !== null && !e.target.closest("li.todo.moving")) exitReorder();
+}, true);
 
 /* ---------- 화면 렌더링 ---------- */
 function renderTagbar() {
@@ -265,7 +358,9 @@ function renderTagbar() {
 function renderList(items) {
   const list = $("list");
   list.innerHTML = "";
-  for (const t of [...items].sort(SORTS[ui.sort])) list.append(itemEl(t));
+  const ordered = SORTS[ui.sort] ? [...items].sort(SORTS[ui.sort]) : items;
+  shownOrder = ordered;
+  for (const t of ordered) list.append(itemEl(t));
   const empty = $("empty");
   empty.hidden = items.length > 0;
   empty.textContent = todos.length === 0
@@ -625,12 +720,12 @@ $("newLabel").onsubmit = (e) => {
 /* ---------- 메인 화면 이벤트 ---------- */
 $("viewSeg").onclick = (e) => {
   const v = e.target.dataset.view;
-  if (v) { ui.view = v; saveUi(); render(); }
+  if (v) { reorderId = null; ui.view = v; saveUi(); render(); }
 };
 $("filters").onclick = (e) => {
   if (e.target.dataset.filter) { filter = e.target.dataset.filter; render(); }
 };
-$("sort").onchange = () => { ui.sort = $("sort").value; saveUi(); render(); };
+$("sort").onchange = () => { reorderId = null; ui.sort = $("sort").value; saveUi(); render(); };
 $("search").addEventListener("input", () => { query = $("search").value; render(); });
 $("clear").onclick = () => {
   const ids = todos.filter((t) => t.done).map((t) => t.id);
@@ -642,7 +737,8 @@ $("calNext").onclick = () => { cal.m++; if (cal.m > 11) { cal.m = 0; cal.y++; } 
 $("calToday").onclick = () => { const d = new Date(); cal = { y: d.getFullYear(), m: d.getMonth() }; calSel = todayStr(); render(); };
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("confirmDlg").hidden) closeConfirm();
+  if (reorderId !== null) exitReorder();
+  else if (!$("confirmDlg").hidden) closeConfirm();
   else if (!$("trashDlg").hidden) closeTrash();
   else if (!$("importDlg").hidden) closeImport();
   else if (!$("editor").hidden) closeEditor();

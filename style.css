@@ -174,3 +174,11 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 .toast { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
 #toastMsg { flex: 1; min-width: 0; }
 #toastAction { border: 0; background: none; color: #93b4ff; font-weight: 700; font-size: 14px; padding: 0; flex: none; }
+
+/* 길게 눌러 순서 바꾸기 */
+li.todo .main { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+li.todo.moving { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 12px; background: var(--primary-soft); padding-left: 6px; padding-right: 6px; }
+.movebar { display: flex; align-items: center; gap: 4px; flex: none; }
+.movebar .mv { border: 1px solid var(--primary); background: #fff; color: var(--primary); border-radius: 8px; width: 32px; height: 34px; font-size: 13px; padding: 0; }
+.movebar .mv.ok { width: auto; padding: 0 10px; background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+.movebar .mv:disabled { opacity: .35; border-color: var(--line); color: #94a3b8; }
