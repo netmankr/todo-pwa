@@ -46,3 +46,4 @@ li .badge:disabled { opacity: .45; cursor: not-allowed; }
 .chip.edit { border-color: transparent; background: none; color: var(--muted); }
 .chip.del { border-color: #fecaca; background: #fff5f5; color: #b91c1c; }
 .chip.del.ask { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: 600; }
+.chip.delete-go { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: 600; }

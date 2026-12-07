@@ -20,15 +20,22 @@ const saveLabels = () => localStorage.setItem(LABEL_KEY, JSON.stringify(labels))
 const labelOf = (id) => labels.find((l) => l.id === id);
 
 let editingLabels = false; // 라벨 편집(삭제) 모드
-let confirmId = null;      // 삭제 확인 중인 라벨 id
+let marked = new Set();    // 삭제하려고 선택한 라벨 id들
 
-function deleteLabel(id) {
-  labels = labels.filter((l) => l.id !== id);
-  for (const t of todos) if (t.label === id) t.label = null; // 이 라벨이 붙은 할 일은 라벨 없음으로
-  if (selected === id) selected = null;
-  confirmId = null;
+function deleteMarked() {
+  const ids = new Set(marked);
+  labels = labels.filter((l) => !ids.has(l.id));
+  for (const t of todos) if (ids.has(t.label)) t.label = null; // 삭제된 라벨이 붙은 할 일은 라벨 없음으로
+  if (ids.has(selected)) selected = null;
+  marked.clear();
+  editingLabels = false;
   saveLabels(); save();
   renderLabels(); render();
+}
+
+function exitEdit() {
+  editingLabels = false; marked.clear();
+  renderLabels();
 }
 
 function renderLabels() {
@@ -38,10 +45,10 @@ function renderLabels() {
     const b = document.createElement("button");
     b.type = "button";
     if (editingLabels) {
-      const asking = confirmId === l.id;
-      b.className = "chip del" + (asking ? " ask" : "");
-      b.textContent = asking ? `정말 삭제? ${l.icon} ${l.name}` : `✕ ${l.icon} ${l.name}`;
-      b.onclick = () => { if (asking) deleteLabel(l.id); else { confirmId = l.id; renderLabels(); } };
+      const on = marked.has(l.id);
+      b.className = "chip del" + (on ? " ask" : "");
+      b.textContent = `${on ? "✔" : "✕"} ${l.icon} ${l.name}`;
+      b.onclick = () => { on ? marked.delete(l.id) : marked.add(l.id); renderLabels(); };
     } else {
       b.className = "chip" + (selected === l.id ? " on" : "");
       b.textContent = `${l.icon} ${l.name}`;
@@ -60,20 +67,33 @@ function renderLabels() {
       if (!f.hidden) $("nlIcon").focus();
     };
     box.append(add);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "chip edit";
+    edit.textContent = "✎ 편집";
+    edit.onclick = () => { $("newLabel").hidden = true; editingLabels = true; renderLabels(); };
+    box.append(edit);
+  } else {
+    const n = marked.size;
+    const act = document.createElement("button");
+    act.type = "button";
+    act.id = "labelAction";
+    act.className = "chip " + (n ? "delete-go" : "edit");
+    act.textContent = n ? `삭제 (${n})` : "완료";
+    act.onclick = () => (n ? deleteMarked() : exitEdit());
+    box.append(act);
+    if (n) {
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "chip edit";
+      cancel.textContent = "취소";
+      cancel.onclick = exitEdit;
+      box.append(cancel);
+    }
   }
-  const edit = document.createElement("button");
-  edit.type = "button";
-  edit.className = "chip edit";
-  edit.textContent = editingLabels ? "완료" : "✎ 편집";
-  edit.onclick = () => {
-    editingLabels = !editingLabels; confirmId = null;
-    $("newLabel").hidden = true;
-    renderLabels();
-  };
-  box.append(edit);
 }
 
-const APP_VERSION = "v5";
+const APP_VERSION = "v6";
 $("ver").textContent = APP_VERSION;
 
 const SUGGEST = ["⭐", "🎧", "🏠", "✈️", "🎮", "🍽️", "❤️", "📞", "💰", "🧹"];
