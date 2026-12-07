@@ -139,3 +139,21 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 .picker { position: fixed; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(30,60,140,.18); }
 .picker .chip.none { border-style: dashed; }
 .about { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; font-size: 12px; line-height: 1.7; color: #94a3b8; }
+
+/* 백업 */
+.backup { display: flex; gap: 8px; margin-top: 16px; }
+.backup button { flex: 1; border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 10px; padding: 9px 6px; font-size: 13px; }
+.backup button:active { background: var(--bg); }
+
+/* 작은 대화상자 */
+.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(15,23,42,.45); display: grid; place-items: center; padding: 20px; }
+.dlg { background: #fff; border-radius: 16px; padding: 20px; width: 100%; max-width: 340px; }
+.dlg h3 { margin: 0 0 6px; font-size: 17px; }
+.dlg p { margin: 0 0 16px; font-size: 14px; color: var(--muted); }
+.wide { display: block; width: 100%; margin-top: 8px; border-radius: 10px; padding: 11px; border: 0; font-size: 15px; }
+.dlg .primary { background: var(--primary); color: #fff; font-weight: 600; }
+.dlg .danger { background: #fff5f5; color: #b91c1c; border: 1px solid #fecaca; margin-top: 8px; }
+.dlg .ghost { background: none; color: var(--muted); }
+
+/* 토스트 */
+.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 40; background: rgba(15,23,42,.92); color: #fff; padding: 11px 18px; border-radius: 999px; font-size: 14px; max-width: calc(100vw - 32px); text-align: center; }

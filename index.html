@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>할 일</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#3563e9">
 <link rel="icon" href="icons/icon-192.png">
@@ -60,6 +60,11 @@
     <span><span id="count"></span></span>
     <button id="clear" type="button">완료 항목 삭제</button>
   </footer>
+  <div class="backup">
+    <button type="button" id="btnExport">⬇ 백업 내보내기</button>
+    <button type="button" id="btnImport">⬆ 백업 가져오기</button>
+    <input type="file" id="fileImport" accept="application/json,.json" hidden>
+  </div>
   <div class="about" id="about"></div>
 </main>
 
@@ -121,7 +126,19 @@
   </div>
 </div>
 
+<div id="importDlg" class="overlay" role="dialog" aria-modal="true" aria-label="백업 가져오기" hidden>
+  <div class="dlg">
+    <h3>백업 가져오기</h3>
+    <p id="importInfo"></p>
+    <button type="button" id="impMerge" class="primary wide">지금 목록에 합치기</button>
+    <button type="button" id="impReplace" class="danger wide">모두 지우고 덮어쓰기</button>
+    <button type="button" id="impCancel" class="ghost wide">취소</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
 <div id="picker" class="picker" role="dialog" aria-label="라벨 선택" hidden></div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

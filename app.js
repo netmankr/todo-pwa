@@ -1,4 +1,4 @@
-const APP_VERSION = "v8";
+const APP_VERSION = "v9";
 const APP_DATE = "2026-12-07";
 
 const KEY = "todos-v1";
@@ -586,8 +586,99 @@ $("calNext").onclick = () => { cal.m++; if (cal.m > 11) { cal.m = 0; cal.y++; } 
 $("calToday").onclick = () => { const d = new Date(); cal = { y: d.getFullYear(), m: d.getMonth() }; calSel = todayStr(); render(); };
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("editor").hidden) closeEditor(); else closePicker();
+  if (!$("importDlg").hidden) closeImport();
+  else if (!$("editor").hidden) closeEditor();
+  else closePicker();
 });
+
+
+/* ---------- 백업: 내보내기 / 가져오기 ---------- */
+let toastTimer;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+}
+
+function exportData() {
+  const data = {
+    app: "todo-pwa",
+    version: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    labels,
+    todos,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = el("a");
+  a.href = url;
+  // 한글 파일명은 일부 브라우저에서 확장자까지 버려지므로 영문으로 둔다
+  a.download = `todo-backup-${todayStr()}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast(`할 일 ${todos.length}개를 파일로 내보냈어요`);
+}
+
+let pendingImport = null;
+
+function closeImport() {
+  pendingImport = null;
+  $("importDlg").hidden = true;
+  document.body.classList.remove("noscroll");
+}
+
+function applyImport(mode) {
+  if (!pendingImport) return;
+  const { todos: inTodos, labels: inLabels } = pendingImport;
+  let added = 0;
+  if (mode === "replace") {
+    todos = inTodos;
+    labels = inLabels.length ? inLabels : DEFAULT_LABELS;
+    added = inTodos.length;
+  } else {
+    const haveT = new Set(todos.map((t) => String(t.id)));
+    for (const t of inTodos) if (!haveT.has(String(t.id))) { todos.push(t); added++; }
+    const haveL = new Set(labels.map((l) => l.id));
+    for (const l of inLabels) if (!haveL.has(l.id)) labels.push(l);
+  }
+  save(); saveLabels();
+  closeImport();
+  render();
+  toast(mode === "replace" ? `${added}개로 모두 바꿨어요` : `새 할 일 ${added}개를 추가했어요`);
+}
+
+$("btnExport").onclick = exportData;
+$("btnImport").onclick = () => $("fileImport").click();
+$("fileImport").onchange = async () => {
+  const f = $("fileImport").files[0];
+  $("fileImport").value = ""; // 같은 파일을 다시 고를 수 있게 비운다
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data || !Array.isArray(data.todos)) throw new Error("형식 오류");
+    const inTodos = data.todos.map(normalize).filter((t) => t.text);
+    const inLabels = (Array.isArray(data.labels) ? data.labels : [])
+      .filter((l) => l && typeof l.id === "string" && l.icon && l.name)
+      .map((l) => ({ id: String(l.id), icon: String(l.icon).slice(0, 4), name: String(l.name).slice(0, 10) }));
+    if (!inTodos.length && !inLabels.length) throw new Error("내용 없음");
+    pendingImport = { todos: inTodos, labels: inLabels };
+    const when = data.exportedAt ? new Date(data.exportedAt) : null;
+    $("importInfo").textContent =
+      `할 일 ${inTodos.length}개 · 라벨 ${inLabels.length}개` +
+      (when && !isNaN(when) ? ` (${when.getFullYear()}.${when.getMonth() + 1}.${when.getDate()} 백업)` : "");
+    $("importDlg").hidden = false;
+    document.body.classList.add("noscroll");
+  } catch {
+    toast("이 파일은 할 일 백업 파일이 아니에요");
+  }
+};
+$("impMerge").onclick = () => applyImport("merge");
+$("impReplace").onclick = () => applyImport("replace");
+$("impCancel").onclick = closeImport;
 
 render();
 
