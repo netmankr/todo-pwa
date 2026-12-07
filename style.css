@@ -27,3 +27,17 @@ li input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary
 .empty { text-align: center; color: #94a3b8; margin: 24px 0; }
 footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted); }
 #clear { border: 0; background: none; color: var(--muted); text-decoration: underline; }
+
+.newlabel { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; padding: 10px; background: var(--primary-soft); border-radius: 12px; }
+.newlabel[hidden] { display: none; }
+.newlabel input { padding: 8px 10px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); min-width: 0; }
+.nl-icon { width: 56px; text-align: center; }
+.nl-name { flex: 1; }
+.nl-save { border: 0; border-radius: 8px; background: var(--primary); color: #fff; font-weight: 600; padding: 0 14px; }
+.nl-cancel { border: 0; background: none; color: var(--muted); }
+.nl-suggest { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.nl-suggest button { border: 0; background: #fff; border-radius: 8px; width: 34px; height: 34px; font-size: 18px; padding: 0; }
+.picker { position: fixed; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(30,60,140,.18); }
+.picker[hidden] { display: none; }
+.picker .chip.none { border-style: dashed; }
+li input.edit { flex: 1; min-width: 0; padding: 6px 8px; font-size: 16px; border: 1px solid var(--primary); border-radius: 8px; }

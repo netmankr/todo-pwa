@@ -18,6 +18,13 @@
     <button type="submit">추가</button>
   </form>
   <div class="labels" id="labels" aria-label="라벨 선택"></div>
+  <form id="newLabel" class="newlabel" autocomplete="off" hidden>
+    <input id="nlIcon" type="text" class="nl-icon" placeholder="🙂" aria-label="아이콘">
+    <input id="nlName" type="text" class="nl-name" placeholder="라벨 이름" maxlength="10" aria-label="라벨 이름">
+    <button type="submit" class="nl-save">저장</button>
+    <button type="button" id="nlCancel" class="nl-cancel">취소</button>
+    <div class="nl-suggest" id="nlSuggest"></div>
+  </form>
   <nav class="filters" id="filters">
     <button data-filter="all" class="active">전체</button>
     <button data-filter="active">진행 중</button>
@@ -30,6 +37,7 @@
     <button id="clear" type="button">완료 항목 삭제</button>
   </footer>
 </main>
+<div id="picker" class="picker" role="dialog" aria-label="라벨 선택" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

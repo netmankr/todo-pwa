@@ -35,23 +35,78 @@ function renderLabels() {
   add.className = "chip add";
   add.textContent = "+ 새 라벨";
   add.onclick = () => {
-    const icon = (prompt("라벨 아이콘 (이모지 1개)", "⭐") || "").trim();
-    if (!icon) return;
-    const name = (prompt("라벨 이름", "") || "").trim();
-    if (!name) return;
-    const l = { id: "c" + Date.now(), icon: [...icon][0], name: name.slice(0, 10) };
-    labels.push(l); saveLabels();
-    selected = l.id;
-    renderLabels();
+    const f = $("newLabel");
+    f.hidden = !f.hidden;
+    if (!f.hidden) $("nlIcon").focus();
   };
   box.append(add);
 }
 
-function nextLabel(current) {
-  // 라벨 없음 → 첫 라벨 → … → 마지막 라벨 → 라벨 없음
-  const i = labels.findIndex((l) => l.id === current);
-  return i + 1 < labels.length ? labels[i + 1].id : null;
+const SUGGEST = ["⭐", "🎧", "🏠", "✈️", "🎮", "🍽️", "❤️", "📞", "💰", "🧹"];
+const firstChar = (s) => {
+  s = s.trim();
+  if (!s) return "";
+  if (window.Intl && Intl.Segmenter) {
+    for (const x of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return x.segment;
+  }
+  return [...s][0];
+};
+for (const e of SUGGEST) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = e;
+  b.onclick = () => { $("nlIcon").value = e; $("nlName").focus(); };
+  $("nlSuggest").append(b);
 }
+const closeNewLabel = () => { $("newLabel").hidden = true; $("nlIcon").value = ""; $("nlName").value = ""; };
+$("nlCancel").onclick = closeNewLabel;
+$("newLabel").onsubmit = (e) => {
+  e.preventDefault();
+  const icon = firstChar($("nlIcon").value);
+  const name = $("nlName").value.trim();
+  if (!icon || !name) { (icon ? $("nlName") : $("nlIcon")).focus(); return; }
+  const l = { id: "c" + Date.now(), icon, name };
+  labels.push(l); saveLabels();
+  selected = l.id;
+  closeNewLabel();
+  renderLabels();
+};
+
+// 목록 항목의 아이콘을 누르면 바로 위에 뜨는 라벨 선택 창
+const picker = $("picker");
+function closePicker() { picker.hidden = true; }
+function openPicker(anchor, todo) {
+  picker.innerHTML = "";
+  const choose = (id) => { todo.label = id; save(); closePicker(); render(); };
+  for (const l of labels) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (todo.label === l.id ? " on" : "");
+    b.textContent = `${l.icon} ${l.name}`;
+    b.onclick = () => choose(l.id);
+    picker.append(b);
+  }
+  const none = document.createElement("button");
+  none.type = "button";
+  none.className = "chip none" + (!todo.label ? " on" : "");
+  none.textContent = "라벨 없음";
+  none.onclick = () => choose(null);
+  picker.append(none);
+
+  picker.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const w = picker.offsetWidth, h = picker.offsetHeight;
+  let top = r.top - h - 8;           // 아이콘 바로 위
+  if (top < 8) top = r.bottom + 8;   // 공간이 없으면 아래
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+  picker.style.top = top + "px";
+  picker.style.left = left + "px";
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!picker.hidden && !picker.contains(e.target) && !e.target.classList.contains("badge")) closePicker();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
+window.addEventListener("scroll", closePicker, true);
+window.addEventListener("resize", closePicker);
 
 function render() {
   const list = $("list");
@@ -75,17 +130,23 @@ function render() {
     badge.textContent = lab ? lab.icon : "＋";
     badge.title = lab ? lab.name : "라벨 없음";
     badge.setAttribute("aria-label", "라벨 변경");
-    badge.onclick = () => {
-      t.label = t.label ? nextLabel(t.label) : labels[0]?.id ?? null;
-      save(); render();
-    };
+    badge.onclick = (e) => { e.stopPropagation(); openPicker(badge, t); };
 
     const span = document.createElement("span");
     span.className = "text";
     span.textContent = t.text; // textContent: XSS 방지
     span.ondblclick = () => {
-      const next = prompt("수정", t.text);
-      if (next && next.trim()) { t.text = next.trim(); save(); render(); }
+      const inp = document.createElement("input");
+      inp.className = "edit"; inp.value = t.text; inp.maxLength = 200;
+      let done = false;
+      const commit = (ok) => {
+        if (done) return; done = true;
+        if (ok && inp.value.trim()) { t.text = inp.value.trim(); save(); }
+        render();
+      };
+      inp.onkeydown = (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") commit(false); };
+      inp.onblur = () => commit(true);
+      span.replaceWith(inp); inp.focus(); inp.select();
     };
 
     const del = document.createElement("button");
