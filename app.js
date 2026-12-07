@@ -42,6 +42,9 @@ function renderLabels() {
   box.append(add);
 }
 
+const APP_VERSION = "v4";
+$("ver").textContent = APP_VERSION;
+
 const SUGGEST = ["⭐", "🎧", "🏠", "✈️", "🎮", "🍽️", "❤️", "📞", "💰", "🧹"];
 const firstChar = (s) => {
   s = s.trim();
@@ -109,6 +112,7 @@ window.addEventListener("scroll", closePicker, true);
 window.addEventListener("resize", closePicker);
 
 function render() {
+  closePicker();
   const list = $("list");
   list.innerHTML = "";
   const shown = todos.filter((t) =>
@@ -130,7 +134,8 @@ function render() {
     badge.textContent = lab ? lab.icon : "＋";
     badge.title = lab ? lab.name : "라벨 없음";
     badge.setAttribute("aria-label", "라벨 변경");
-    badge.onclick = (e) => { e.stopPropagation(); openPicker(badge, t); };
+    badge.disabled = t.done; // 완료된 할 일은 라벨 변경 불가
+    badge.onclick = (e) => { e.stopPropagation(); if (!t.done) openPicker(badge, t); };
 
     const span = document.createElement("span");
     span.className = "text";
@@ -183,4 +188,15 @@ $("clear").onclick = () => { todos = todos.filter((t) => !t.done); save(); rende
 renderLabels();
 render();
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  // 새 버전이 활성화되면 한 번만 자동 새로고침 (첫 설치 때는 제외)
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    reg.update();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update(); });
+  });
+}
