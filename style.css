@@ -43,3 +43,6 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 li input.edit { flex: 1; min-width: 0; padding: 6px 8px; font-size: 16px; border: 1px solid var(--primary); border-radius: 8px; }
 li .badge:disabled { opacity: .45; cursor: not-allowed; }
 .ver { color: #b6bfd0; margin-left: 6px; font-size: 11px; }
+.chip.edit { border-color: transparent; background: none; color: var(--muted); }
+.chip.del { border-color: #fecaca; background: #fff5f5; color: #b91c1c; }
+.chip.del.ask { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: 600; }
