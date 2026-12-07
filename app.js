@@ -1,4 +1,5 @@
-const APP_VERSION = "v7";
+const APP_VERSION = "v8";
+const APP_DATE = "2026-12-07";
 
 const KEY = "todos-v1";
 const LABEL_KEY = "labels-v1";
@@ -271,7 +272,14 @@ function render() {
   renderTagbar();
   const items = visible();
   if (ui.view === "list") renderList(items); else renderCal(items);
-  $("count").textContent = `남은 할 일 ${todos.filter((t) => !t.done).length}개`;
+  const left = todos.filter((t) => !t.done).length;
+  $("count").textContent = `남은 할 일 ${left}개`;
+  $("about").innerHTML = "";
+  for (const line of [
+    `할 일 ${APP_VERSION} · ${APP_DATE} 업데이트`,
+    `전체 ${todos.length} · 진행 ${left} · 완료 ${todos.length - left} · 라벨 ${labels.length} · 태그 ${tagCounts().length}`,
+    "데이터는 이 기기의 브라우저에만 저장됩니다",
+  ]) $("about").append(el("div", "", line));
 }
 
 /* ---------- 라벨 선택 창 (목록의 아이콘) ---------- */
@@ -581,7 +589,6 @@ document.addEventListener("keydown", (e) => {
   if (!$("editor").hidden) closeEditor(); else closePicker();
 });
 
-$("ver").textContent = APP_VERSION;
 render();
 
 /* ---------- PWA ---------- */

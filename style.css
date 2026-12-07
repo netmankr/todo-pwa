@@ -138,3 +138,4 @@ footer { display: flex; justify-content: space-between; align-items: center; mar
 /* 라벨 선택 팝오버 */
 .picker { position: fixed; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(30,60,140,.18); }
 .picker .chip.none { border-style: dashed; }
+.about { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; font-size: 12px; line-height: 1.7; color: #94a3b8; }
