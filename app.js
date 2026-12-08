@@ -1,5 +1,5 @@
-const APP_VERSION = "v12";
-const APP_DATE = "2026-12-07";
+const APP_VERSION = "v13";
+const APP_DATE = "2026-12-08";
 
 const KEY = "todos-v1";
 const LABEL_KEY = "labels-v1";
@@ -443,6 +443,11 @@ function render() {
     `전체 ${todos.length} · 진행 ${left} · 완료 ${todos.length - left} · 라벨 ${labels.length} · 태그 ${tagCounts().length} · 휴지통 ${trash.length}`,
     "데이터는 이 기기의 브라우저에만 저장됩니다",
   ]) $("about").append(el("div", "", line));
+  const row = el("div");
+  const pp = el("a", "", "개인정보처리방침");
+  pp.href = "privacy.html";
+  row.append(pp);
+  $("about").append(row);
 }
 
 /* ---------- 라벨 선택 창 (목록의 아이콘) ---------- */
@@ -1068,6 +1073,14 @@ $("edIcs").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   toast("캘린더 파일을 저장했어요. 열어서 추가하세요");
 };
+
+/* 홈 화면 바로가기(매니페스트 shortcuts) 처리 */
+(function handleShortcut() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("view") === "cal") { ui.view = "cal"; saveUi(); }
+  if (q.has("new") || q.has("view")) history.replaceState(null, "", location.pathname);
+  if (q.has("new")) setTimeout(() => openEditor(null), 0);
+})();
 
 render();
 scheduleReminders();
